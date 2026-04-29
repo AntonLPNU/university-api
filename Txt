@@ -8,3 +8,8 @@ http://127.0.0.1:8000/api/
   "email": "test123@test.com",
   "group": 19
 }   
+
+git add .
+git commit -m "Add GitHub Actions CI"
+git push
+
