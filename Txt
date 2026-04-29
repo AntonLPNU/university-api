@@ -1,0 +1,10 @@
+http://127.0.0.1:8000/api/
+
+
+{
+  "first_name": "Test",
+  "last_name": "Student",
+  "birth_date": "2005-01-01",
+  "email": "test123@test.com",
+  "group": 19
+}   
