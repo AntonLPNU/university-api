@@ -1,42 +1,24 @@
-from django.urls import path, include
+from django.urls import include, path
 from rest_framework.routers import DefaultRouter
+
 from .views import (
-    DepartmentViewSet,
-    TeacherViewSet,
-    TeacherProfileViewSet,
-    GroupViewSet,
-    StudentViewSet,
-    StudentCardViewSet,
-    ClassroomViewSet,
-    CourseViewSet,
-    CourseSyllabusViewSet,
-    EnrollmentViewSet,
-    TeachingAssignmentViewSet,
-    ScheduleEntryViewSet,
-    GradeViewSet,
-    AttendanceViewSet,
-    AssignmentViewSet,
-    SubmissionViewSet,
+    CarViewSet,
+    ClientViewSet,
+    OrderAuditViewSet,
+    OrderSparePartViewSet,
+    PerformedWorkViewSet,
+    ServiceOrderViewSet,
+    SparePartViewSet,
 )
 
 router = DefaultRouter()
-
-router.register(r"departments", DepartmentViewSet)
-router.register(r"teachers", TeacherViewSet)
-router.register(r"teacher-profiles", TeacherProfileViewSet)
-router.register(r"groups", GroupViewSet)
-router.register(r"students", StudentViewSet)
-router.register(r"student-cards", StudentCardViewSet)
-router.register(r"classrooms", ClassroomViewSet)
-router.register(r"courses", CourseViewSet)
-router.register(r"course-syllabuses", CourseSyllabusViewSet)
-router.register(r"enrollments", EnrollmentViewSet)
-router.register(r"teaching-assignments", TeachingAssignmentViewSet)
-router.register(r"schedule-entries", ScheduleEntryViewSet)
-router.register(r"grades", GradeViewSet)
-router.register(r"attendance", AttendanceViewSet)
-router.register(r"assignments", AssignmentViewSet)
-router.register(r"submissions", SubmissionViewSet)
+router.register(r"clients", ClientViewSet)
+router.register(r"cars", CarViewSet)
+router.register(r"orders", ServiceOrderViewSet)
+router.register(r"performed-works", PerformedWorkViewSet)
+router.register(r"spare-parts", SparePartViewSet)
+router.register(r"order-spare-parts", OrderSparePartViewSet)
+router.register(r"order-audit", OrderAuditViewSet)
 
 urlpatterns = [
     path("", include(router.urls)),

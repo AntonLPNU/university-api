@@ -1,409 +1,238 @@
+from decimal import Decimal
+
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 
 
-class Department(models.Model):
-    name = models.CharField(max_length=100, unique=True)
-    building = models.CharField(max_length=100, blank=True)
-
-    def __str__(self):
-        return self.name
-
-
-class Teacher(models.Model):
-    first_name = models.CharField(max_length=50)
-    last_name = models.CharField(max_length=50)
-    email = models.EmailField(unique=True)
-
-    # 1:N Department -> Teacher
-    department = models.ForeignKey(
-        Department,
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="teachers"
-    )
-
-    # recursive 1:N Teacher -> Teacher
-    mentor = models.ForeignKey(
-        "self",
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="mentees"
-    )
-
-    def __str__(self):
-        return f"{self.first_name} {self.last_name}"
-
-
-# 1:1 Teacher <-> TeacherProfile
-class TeacherProfile(models.Model):
-    teacher = models.OneToOneField(
-        Teacher,
-        on_delete=models.CASCADE,
-        related_name="profile"
-    )
+class Client(models.Model):
+    client_id = models.BigAutoField(primary_key=True)
+    full_name = models.CharField(max_length=120)
     phone = models.CharField(max_length=20, unique=True)
-    academic_degree = models.CharField(max_length=100, blank=True)
-    office_number = models.CharField(max_length=20, blank=True)
+    email = models.EmailField(max_length=120, unique=True, null=True, blank=True)
+    address = models.CharField(max_length=200, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "clients"
+        ordering = ["client_id"]
 
     def __str__(self):
-        return f"Profile of {self.teacher}"
+        return self.full_name
 
 
-class Group(models.Model):
-    group_name = models.CharField(max_length=20, unique=True)
-
-    # 1:N Department -> Group
-    department = models.ForeignKey(
-        Department,
-        on_delete=models.SET_NULL,
+class Car(models.Model):
+    car_id = models.BigAutoField(primary_key=True)
+    client = models.ForeignKey(
+        Client,
+        on_delete=models.CASCADE,
+        related_name="cars",
+        db_column="client_id",
+    )
+    brand = models.CharField(max_length=60)
+    model = models.CharField(max_length=60)
+    license_plate = models.CharField(max_length=20, unique=True)
+    vin = models.CharField(max_length=30, unique=True, null=True, blank=True)
+    car_year = models.PositiveIntegerField(
         null=True,
         blank=True,
-        related_name="groups"
+        validators=[MinValueValidator(1980), MaxValueValidator(2030)],
     )
+    mileage = models.PositiveIntegerField(null=True, blank=True)
 
-    # 1:N Teacher -> Group
-    curator = models.ForeignKey(
-        Teacher,
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="curated_groups"
-    )
+    class Meta:
+        db_table = "cars"
+        ordering = ["car_id"]
+        indexes = [
+            models.Index(fields=["client"], name="idx_cars_client_id"),
+            models.Index(fields=["license_plate"], name="idx_cars_license_plate"),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(car_year__gte=1980, car_year__lte=2030) | models.Q(car_year__isnull=True),
+                name="chk_cars_year_range",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(mileage__gte=0) | models.Q(mileage__isnull=True),
+                name="chk_cars_mileage_nonnegative",
+            ),
+        ]
 
     def __str__(self):
-        return self.group_name
+        return f"{self.brand} {self.model} ({self.license_plate})"
 
 
-class Student(models.Model):
-    first_name = models.CharField(max_length=50)
-    last_name = models.CharField(max_length=50)
-    birth_date = models.DateField()
-    email = models.EmailField(unique=True)
+class ServiceOrder(models.Model):
+    STATUS_NEW = "new"
+    STATUS_IN_PROGRESS = "in_progress"
+    STATUS_DONE = "done"
+    STATUS_CANCELLED = "cancelled"
 
-    # 1:N Group -> Student
-    group = models.ForeignKey(
-        Group,
+    STATUS_CHOICES = [
+        (STATUS_NEW, "New"),
+        (STATUS_IN_PROGRESS, "In progress"),
+        (STATUS_DONE, "Done"),
+        (STATUS_CANCELLED, "Cancelled"),
+    ]
+
+    order_id = models.BigAutoField(primary_key=True)
+    car = models.ForeignKey(
+        Car,
+        on_delete=models.CASCADE,
+        related_name="orders",
+        db_column="car_id",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    planned_finish = models.DateField(null=True, blank=True)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_NEW)
+    problem_description = models.TextField()
+    total_amount = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal("0.00"))
+
+    class Meta:
+        db_table = "orders"
+        ordering = ["order_id"]
+        indexes = [
+            models.Index(fields=["car"], name="idx_orders_car_id"),
+            models.Index(fields=["status"], name="idx_orders_status"),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(status__in=["new", "in_progress", "done", "cancelled"]),
+                name="chk_orders_status",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(total_amount__gte=0),
+                name="chk_orders_total_nonnegative",
+            ),
+        ]
+
+    @property
+    def calculated_total(self):
+        works_sum = self.performed_works.aggregate(total=models.Sum("price"))["total"] or Decimal("0.00")
+        parts_sum = self.spare_parts.aggregate(total=models.Sum(models.F("quantity") * models.F("sale_price")))["total"]
+        return works_sum + (parts_sum or Decimal("0.00"))
+
+    def __str__(self):
+        return f"Order #{self.order_id} - {self.status}"
+
+
+class PerformedWork(models.Model):
+    work_id = models.BigAutoField(primary_key=True)
+    order = models.ForeignKey(
+        ServiceOrder,
+        on_delete=models.CASCADE,
+        related_name="performed_works",
+        db_column="order_id",
+    )
+    work_name = models.CharField(max_length=120)
+    mechanic_name = models.CharField(max_length=100, blank=True)
+    labor_hours = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
+    price = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    completed_at = models.DateField(null=True, blank=True)
+
+    class Meta:
+        db_table = "performed_works"
+        ordering = ["work_id"]
+        indexes = [
+            models.Index(fields=["order"], name="idx_works_order_id"),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(labor_hours__gte=0) | models.Q(labor_hours__isnull=True),
+                name="chk_works_hours_nonnegative",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(price__gte=0) | models.Q(price__isnull=True),
+                name="chk_works_price_nonnegative",
+            ),
+        ]
+
+    def __str__(self):
+        return self.work_name
+
+
+class SparePart(models.Model):
+    part_id = models.BigAutoField(primary_key=True)
+    part_name = models.CharField(max_length=120)
+    article = models.CharField(max_length=40, unique=True)
+    category = models.CharField(max_length=60, blank=True)
+    price = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    stock_quantity = models.PositiveIntegerField(default=0)
+    supplier = models.CharField(max_length=120, blank=True)
+
+    class Meta:
+        db_table = "spare_parts"
+        ordering = ["part_id"]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(price__gte=0) | models.Q(price__isnull=True),
+                name="chk_parts_price_nonnegative",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(stock_quantity__gte=0),
+                name="chk_parts_stock_nonnegative",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.part_name} ({self.article})"
+
+
+class OrderSparePart(models.Model):
+    order_part_id = models.BigAutoField(primary_key=True)
+    order = models.ForeignKey(
+        ServiceOrder,
+        on_delete=models.CASCADE,
+        related_name="spare_parts",
+        db_column="order_id",
+    )
+    part = models.ForeignKey(
+        SparePart,
         on_delete=models.PROTECT,
-        null=True,
-        blank=True,
-        related_name="students"
+        related_name="order_items",
+        db_column="part_id",
     )
-
-    # M:N Student <-> Course Enrollment
-    courses = models.ManyToManyField(
-        "Course",
-        through="Enrollment",
-        related_name="students"
-    )
-
-    def __str__(self):
-        return f"{self.first_name} {self.last_name}"
-
-
-# 1:1 Student <-> StudentCard
-class StudentCard(models.Model):
-    student = models.OneToOneField(
-        Student,
-        on_delete=models.CASCADE,
-        related_name="card"
-    )
-    card_number = models.CharField(max_length=20, unique=True)
-    issue_date = models.DateField()
-    expires_at = models.DateField(null=True, blank=True)
-
-    def __str__(self):
-        return f"{self.card_number} - {self.student}"
-
-
-class Classroom(models.Model):
-    room_number = models.CharField(max_length=20, unique=True)
-    building = models.CharField(max_length=100)
-    capacity = models.PositiveIntegerField()
-
-    # 1:N Department -> Classroom
-    department = models.ForeignKey(
-        Department,
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="classrooms"
-    )
-
-    def __str__(self):
-        return f"{self.building} {self.room_number}"
-
-
-class Course(models.Model):
-    course_name = models.CharField(max_length=100)
-    code = models.CharField(max_length=20, unique=True)
-    credits = models.PositiveIntegerField()
-
-    # 1:N Department -> Course
-    department = models.ForeignKey(
-        Department,
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="courses"
-    )
-
-    # M:N Teacher <-> Course 
-    teachers = models.ManyToManyField(
-        Teacher,
-        through="TeachingAssignment",
-        related_name="courses"
-    )
-
-    # self M:N Course <-> Course
-    prerequisites = models.ManyToManyField(
-        "self",
-        symmetrical=False,
-        blank=True,
-        related_name="required_for"
-    )
-
-    def __str__(self):
-        return f"{self.code} - {self.course_name}"
-
-
-# 1:1 Course <-> CourseSyllabus
-class CourseSyllabus(models.Model):
-    course = models.OneToOneField(
-        Course,
-        on_delete=models.CASCADE,
-        related_name="syllabus"
-    )
-    description = models.TextField()
-    literature = models.TextField(blank=True)
-    assessment_rules = models.TextField(blank=True)
-
-    def __str__(self):
-        return f"Syllabus for {self.course}"
-
-
-# M:N Student <-> Course
-class Enrollment(models.Model):
-    student = models.ForeignKey(
-        Student,
-        on_delete=models.CASCADE,
-        related_name="enrollments"
-    )
-    course = models.ForeignKey(
-        Course,
-        on_delete=models.CASCADE,
-        related_name="enrollments"
-    )
-    semester = models.PositiveIntegerField(default=1)
-    academic_year = models.CharField(max_length=9, default="2025/2026")
-    enrolled_at = models.DateField(auto_now_add=True)
-    status = models.CharField(
-        max_length=20,
-        choices=[
-            ("active", "Active"),
-            ("completed", "Completed"),
-            ("dropped", "Dropped"),
-        ],
-        default="active",
-    )
+    quantity = models.PositiveIntegerField()
+    sale_price = models.DecimalField(max_digits=10, decimal_places=2)
 
     class Meta:
+        db_table = "order_spare_parts"
+        ordering = ["order_part_id"]
+        indexes = [
+            models.Index(fields=["order"], name="idx_order_parts_order_id"),
+            models.Index(fields=["part"], name="idx_order_parts_part_id"),
+        ]
         constraints = [
-            models.UniqueConstraint(
-                fields=["student", "course", "academic_year", "semester"],
-                name="uniq_student_course_year_semester"
-            )
+            models.UniqueConstraint(fields=["order", "part"], name="uniq_order_spare_part"),
+            models.CheckConstraint(condition=models.Q(quantity__gt=0), name="chk_order_parts_quantity_positive"),
+            models.CheckConstraint(condition=models.Q(sale_price__gte=0), name="chk_order_parts_sale_price_nonnegative"),
         ]
 
-    def __str__(self):
-        return f"{self.student} -> {self.course}"
-
-
-# M:N Teacher <-> Course
-class TeachingAssignment(models.Model):
-    teacher = models.ForeignKey(
-        Teacher,
-        on_delete=models.CASCADE,
-        related_name="teaching_assignments"
-    )
-    course = models.ForeignKey(
-        Course,
-        on_delete=models.CASCADE,
-        related_name="teaching_assignments"
-    )
-    role = models.CharField(
-        max_length=30,
-        choices=[
-            ("lecturer", "Lecturer"),
-            ("assistant", "Assistant"),
-            ("lab_teacher", "Lab Teacher"),
-        ],
-        default="lecturer",
-    )
-    semester = models.PositiveIntegerField(default=1)
-    academic_year = models.CharField(max_length=9, default="2025/2026")
-
-    class Meta:
-        constraints = [
-            models.UniqueConstraint(
-                fields=["teacher", "course", "role", "academic_year", "semester"],
-                name="uniq_teacher_course_role_year_semester"
-            )
-        ]
+    @property
+    def amount(self):
+        return self.quantity * self.sale_price
 
     def __str__(self):
-        return f"{self.teacher} teaches {self.course} ({self.role})"
+        return f"{self.order} -> {self.part}"
 
 
-class ScheduleEntry(models.Model):
-    # 1:N TeachingAssignment -> ScheduleEntry
-    teaching_assignment = models.ForeignKey(
-        TeachingAssignment,
+class OrderAudit(models.Model):
+    audit_id = models.BigAutoField(primary_key=True)
+    order = models.ForeignKey(
+        ServiceOrder,
         on_delete=models.CASCADE,
-        related_name="schedule_entries"
-    )
-
-    # 1:N Group -> ScheduleEntry
-    group = models.ForeignKey(
-        Group,
-        on_delete=models.CASCADE,
-        related_name="schedule_entries"
-    )
-
-    # 1:N Classroom -> ScheduleEntry
-    classroom = models.ForeignKey(
-        Classroom,
-        on_delete=models.SET_NULL,
+        related_name="audit_records",
+        db_column="order_id",
         null=True,
         blank=True,
-        related_name="schedule_entries"
     )
-
-    day_of_week = models.CharField(
-        max_length=15,
-        choices=[
-            ("monday", "Monday"),
-            ("tuesday", "Tuesday"),
-            ("wednesday", "Wednesday"),
-            ("thursday", "Thursday"),
-            ("friday", "Friday"),
-            ("saturday", "Saturday"),
-        ]
-    )
-    start_time = models.TimeField()
-    end_time = models.TimeField()
-    lesson_type = models.CharField(
-        max_length=20,
-        choices=[
-            ("lecture", "Lecture"),
-            ("practice", "Practice"),
-            ("lab", "Lab"),
-        ],
-        default="lecture",
-    )
-
-    def __str__(self):
-        return f"{self.group} - {self.teaching_assignment.course} - {self.day_of_week}"
-
-
-class Grade(models.Model):
-    # 1:N Enrollment -> Grade
-    enrollment = models.ForeignKey(
-        Enrollment,
-        on_delete=models.CASCADE,
-        related_name="grades"
-    )
-    value = models.DecimalField(max_digits=5, decimal_places=2)
-    grade_type = models.CharField(
-        max_length=30,
-        choices=[
-            ("exam", "Exam"),
-            ("test", "Test"),
-            ("lab", "Lab"),
-            ("module", "Module"),
-        ]
-    )
-    date_assigned = models.DateField()
-
-    def __str__(self):
-        return f"{self.enrollment} - {self.value}"
-
-
-class Attendance(models.Model):
-    # 1:N Enrollment -> Attendance
-    enrollment = models.ForeignKey(
-        Enrollment,
-        on_delete=models.CASCADE,
-        related_name="attendance_records"
-    )
-
-    # 1:N ScheduleEntry -> Attendance
-    schedule_entry = models.ForeignKey(
-        ScheduleEntry,
-        on_delete=models.CASCADE,
-        related_name="attendance_records"
-    )
-
-    date = models.DateField()
-    present = models.BooleanField(default=True)
+    old_status = models.CharField(max_length=20, blank=True)
+    new_status = models.CharField(max_length=20, blank=True)
+    action_time = models.DateTimeField(auto_now_add=True)
+    note = models.TextField(blank=True)
 
     class Meta:
-        constraints = [
-            models.UniqueConstraint(
-                fields=["enrollment", "schedule_entry", "date"],
-                name="uniq_attendance_per_class"
-            )
-        ]
+        db_table = "order_audit"
+        ordering = ["audit_id"]
 
     def __str__(self):
-        state = "Present" if self.present else "Absent"
-        return f"{self.enrollment} - {self.date} - {state}"
-
-
-class Assignment(models.Model):
-    # 1:N Course -> Assignment
-    course = models.ForeignKey(
-        Course,
-        on_delete=models.CASCADE,
-        related_name="assignments"
-    )
-    title = models.CharField(max_length=200)
-    description = models.TextField(blank=True)
-    due_date = models.DateField()
-    max_score = models.DecimalField(max_digits=5, decimal_places=2, default=100)
-
-    def __str__(self):
-        return self.title
-
-
-class Submission(models.Model):
-    # 1:N Assignment -> Submission
-    assignment = models.ForeignKey(
-        Assignment,
-        on_delete=models.CASCADE,
-        related_name="submissions"
-    )
-
-    # 1:N Student -> Submission
-    student = models.ForeignKey(
-        Student,
-        on_delete=models.CASCADE,
-        related_name="submissions"
-    )
-
-    submitted_at = models.DateTimeField(auto_now_add=True)
-    file_url = models.URLField(blank=True)
-    score = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
-    comment = models.TextField(blank=True)
-
-    class Meta:
-        constraints = [
-            models.UniqueConstraint(
-                fields=["assignment", "student"],
-                name="uniq_assignment_student"
-            )
-        ]
-
-    def __str__(self):
-        return f"{self.student} -> {self.assignment}"
+        return f"Audit #{self.audit_id}: {self.old_status} -> {self.new_status}"

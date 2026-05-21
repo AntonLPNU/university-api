@@ -1,115 +1,80 @@
 from rest_framework import serializers
+
 from .models import (
-    Department,
-    Teacher,
-    TeacherProfile,
-    Group,
-    Student,
-    StudentCard,
-    Classroom,
-    Course,
-    CourseSyllabus,
-    Enrollment,
-    TeachingAssignment,
-    ScheduleEntry,
-    Grade,
-    Attendance,
-    Assignment,
-    Submission,
+    Car,
+    Client,
+    OrderAudit,
+    OrderSparePart,
+    PerformedWork,
+    ServiceOrder,
+    SparePart,
 )
 
 
-class DepartmentSerializer(serializers.ModelSerializer):
+class ClientSerializer(serializers.ModelSerializer):
     class Meta:
-        model = Department
+        model = Client
         fields = "__all__"
 
 
-class TeacherSerializer(serializers.ModelSerializer):
+class CarSerializer(serializers.ModelSerializer):
     class Meta:
-        model = Teacher
+        model = Car
         fields = "__all__"
 
 
-class TeacherProfileSerializer(serializers.ModelSerializer):
+class ServiceOrderSerializer(serializers.ModelSerializer):
+    calculated_total = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)
+
     class Meta:
-        model = TeacherProfile
+        model = ServiceOrder
         fields = "__all__"
 
 
-class GroupSerializer(serializers.ModelSerializer):
+class PerformedWorkSerializer(serializers.ModelSerializer):
     class Meta:
-        model = Group
+        model = PerformedWork
         fields = "__all__"
 
 
-class StudentSerializer(serializers.ModelSerializer):
+class SparePartSerializer(serializers.ModelSerializer):
     class Meta:
-        model = Student
+        model = SparePart
         fields = "__all__"
 
 
-class StudentCardSerializer(serializers.ModelSerializer):
+class OrderSparePartSerializer(serializers.ModelSerializer):
+    amount = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)
+
     class Meta:
-        model = StudentCard
+        model = OrderSparePart
+        fields = "__all__"
+
+    def validate(self, attrs):
+        part = attrs.get("part") or getattr(self.instance, "part", None)
+        quantity = attrs.get("quantity") or getattr(self.instance, "quantity", None)
+
+        if part and quantity and quantity > part.stock_quantity:
+            raise serializers.ValidationError(
+                {"quantity": "Not enough spare parts in stock for this order item."}
+            )
+
+        return attrs
+
+
+class OrderAuditSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = OrderAudit
         fields = "__all__"
 
 
-class ClassroomSerializer(serializers.ModelSerializer):
+class ActiveOrderSerializer(serializers.ModelSerializer):
+    client_name = serializers.CharField(source="car.client.full_name", read_only=True)
+    brand = serializers.CharField(source="car.brand", read_only=True)
+    model = serializers.CharField(source="car.model", read_only=True)
+    license_plate = serializers.CharField(source="car.license_plate", read_only=True)
+    total = serializers.DecimalField(source="calculated_total", max_digits=10, decimal_places=2, read_only=True)
+
     class Meta:
-        model = Classroom
-        fields = "__all__"
-
-
-class CourseSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = Course
-        fields = "__all__"
-
-
-class CourseSyllabusSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = CourseSyllabus
-        fields = "__all__"
-
-
-class EnrollmentSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = Enrollment
-        fields = "__all__"
-
-
-class TeachingAssignmentSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = TeachingAssignment
-        fields = "__all__"
-
-
-class ScheduleEntrySerializer(serializers.ModelSerializer):
-    class Meta:
-        model = ScheduleEntry
-        fields = "__all__"
-
-
-class GradeSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = Grade
-        fields = "__all__"
-
-
-class AttendanceSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = Attendance
-        fields = "__all__"
-
-
-class AssignmentSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = Assignment
-        fields = "__all__"
-
-
-class SubmissionSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = Submission
-        fields = "__all__"
+        model = ServiceOrder
+        fields = ["order_id", "client_name", "brand", "model", "license_plate", "status", "total"]

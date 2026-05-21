@@ -2,13 +2,27 @@ name: Django CI
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, new-api ]
   pull_request:
-    branches: [ main ]
+    branches: [ main, new-api ]
 
 jobs:
   test:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: sto_service
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
 
     steps:
       - name: Checkout repository
@@ -25,9 +39,21 @@ jobs:
           pip install -r requirements.txt
 
       - name: Run Django checks
+        env:
+          DB_NAME: sto_service
+          DB_USER: postgres
+          DB_PASSWORD: postgres
+          DB_HOST: localhost
+          DB_PORT: 5432
         run: |
           python manage.py check
 
       - name: Run Django tests
+        env:
+          DB_NAME: sto_service
+          DB_USER: postgres
+          DB_PASSWORD: postgres
+          DB_HOST: localhost
+          DB_PORT: 5432
         run: |
           python manage.py test

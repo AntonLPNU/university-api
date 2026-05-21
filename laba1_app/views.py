@@ -1,117 +1,107 @@
-from rest_framework import viewsets
+from django.db.models import Prefetch
+from rest_framework import status, viewsets
+from rest_framework.decorators import action
+from rest_framework.response import Response
+
 from .models import (
-    Department,
-    Teacher,
-    TeacherProfile,
-    Group,
-    Student,
-    StudentCard,
-    Classroom,
-    Course,
-    CourseSyllabus,
-    Enrollment,
-    TeachingAssignment,
-    ScheduleEntry,
-    Grade,
-    Attendance,
-    Assignment,
-    Submission,
+    Car,
+    Client,
+    OrderAudit,
+    OrderSparePart,
+    PerformedWork,
+    ServiceOrder,
+    SparePart,
 )
 from .serializers import (
-    DepartmentSerializer,
-    TeacherSerializer,
-    TeacherProfileSerializer,
-    GroupSerializer,
-    StudentSerializer,
-    StudentCardSerializer,
-    ClassroomSerializer,
-    CourseSerializer,
-    CourseSyllabusSerializer,
-    EnrollmentSerializer,
-    TeachingAssignmentSerializer,
-    ScheduleEntrySerializer,
-    GradeSerializer,
-    AttendanceSerializer,
-    AssignmentSerializer,
-    SubmissionSerializer,
+    ActiveOrderSerializer,
+    CarSerializer,
+    ClientSerializer,
+    OrderAuditSerializer,
+    OrderSparePartSerializer,
+    PerformedWorkSerializer,
+    ServiceOrderSerializer,
+    SparePartSerializer,
 )
 
 
-class DepartmentViewSet(viewsets.ModelViewSet):
-    queryset = Department.objects.all()
-    serializer_class = DepartmentSerializer
+class ClientViewSet(viewsets.ModelViewSet):
+    queryset = Client.objects.all()
+    serializer_class = ClientSerializer
 
 
-class TeacherViewSet(viewsets.ModelViewSet):
-    queryset = Teacher.objects.all()
-    serializer_class = TeacherSerializer
+class CarViewSet(viewsets.ModelViewSet):
+    queryset = Car.objects.select_related("client")
+    serializer_class = CarSerializer
 
 
-class TeacherProfileViewSet(viewsets.ModelViewSet):
-    queryset = TeacherProfile.objects.all()
-    serializer_class = TeacherProfileSerializer
+class ServiceOrderViewSet(viewsets.ModelViewSet):
+    queryset = ServiceOrder.objects.select_related("car", "car__client").prefetch_related(
+        "performed_works",
+        Prefetch("spare_parts", queryset=OrderSparePart.objects.select_related("part")),
+    )
+    serializer_class = ServiceOrderSerializer
+
+    @action(detail=False, methods=["get"], url_path="active")
+    def active(self, request):
+        orders = self.get_queryset().filter(status__in=[ServiceOrder.STATUS_NEW, ServiceOrder.STATUS_IN_PROGRESS])
+        serializer = ActiveOrderSerializer(orders, many=True)
+        return Response(serializer.data)
+
+    @action(detail=True, methods=["get"], url_path="details")
+    def details(self, request, pk=None):
+        order = self.get_object()
+        works = [
+            {
+                "item_type": "work",
+                "item_name": work.work_name,
+                "qty": work.labor_hours,
+                "amount": work.price,
+            }
+            for work in order.performed_works.all()
+        ]
+        parts = [
+            {
+                "item_type": "part",
+                "item_name": item.part.part_name,
+                "qty": item.quantity,
+                "amount": item.amount,
+            }
+            for item in order.spare_parts.all()
+        ]
+        return Response(works + parts)
+
+    @action(detail=True, methods=["put", "patch"], url_path="status")
+    def set_status(self, request, pk=None):
+        order = self.get_object()
+        new_status = request.data.get("status")
+        allowed_statuses = {choice[0] for choice in ServiceOrder.STATUS_CHOICES}
+
+        if new_status not in allowed_statuses:
+            return Response(
+                {"status": f"Expected one of: {', '.join(sorted(allowed_statuses))}."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        order.status = new_status
+        order.save(update_fields=["status"])
+        return Response(ServiceOrderSerializer(order).data)
 
 
-class GroupViewSet(viewsets.ModelViewSet):
-    queryset = Group.objects.all()
-    serializer_class = GroupSerializer
+class PerformedWorkViewSet(viewsets.ModelViewSet):
+    queryset = PerformedWork.objects.select_related("order")
+    serializer_class = PerformedWorkSerializer
 
 
-class StudentViewSet(viewsets.ModelViewSet):
-    queryset = Student.objects.all()
-    serializer_class = StudentSerializer
+class SparePartViewSet(viewsets.ModelViewSet):
+    queryset = SparePart.objects.all()
+    serializer_class = SparePartSerializer
 
 
-class StudentCardViewSet(viewsets.ModelViewSet):
-    queryset = StudentCard.objects.all()
-    serializer_class = StudentCardSerializer
+class OrderSparePartViewSet(viewsets.ModelViewSet):
+    queryset = OrderSparePart.objects.select_related("order", "part")
+    serializer_class = OrderSparePartSerializer
 
 
-class ClassroomViewSet(viewsets.ModelViewSet):
-    queryset = Classroom.objects.all()
-    serializer_class = ClassroomSerializer
-
-
-class CourseViewSet(viewsets.ModelViewSet):
-    queryset = Course.objects.all()
-    serializer_class = CourseSerializer
-
-
-class CourseSyllabusViewSet(viewsets.ModelViewSet):
-    queryset = CourseSyllabus.objects.all()
-    serializer_class = CourseSyllabusSerializer
-
-
-class EnrollmentViewSet(viewsets.ModelViewSet):
-    queryset = Enrollment.objects.all()
-    serializer_class = EnrollmentSerializer
-
-
-class TeachingAssignmentViewSet(viewsets.ModelViewSet):
-    queryset = TeachingAssignment.objects.all()
-    serializer_class = TeachingAssignmentSerializer
-
-
-class ScheduleEntryViewSet(viewsets.ModelViewSet):
-    queryset = ScheduleEntry.objects.all()
-    serializer_class = ScheduleEntrySerializer
-
-
-class GradeViewSet(viewsets.ModelViewSet):
-    queryset = Grade.objects.all()
-    serializer_class = GradeSerializer
-
-
-class AttendanceViewSet(viewsets.ModelViewSet):
-    queryset = Attendance.objects.all()
-    serializer_class = AttendanceSerializer
-
-
-class AssignmentViewSet(viewsets.ModelViewSet):
-    queryset = Assignment.objects.all()
-    serializer_class = AssignmentSerializer
-
-
-class SubmissionViewSet(viewsets.ModelViewSet):
-    queryset = Submission.objects.all()
-    serializer_class = SubmissionSerializer
+class OrderAuditViewSet(viewsets.ReadOnlyModelViewSet):
+    queryset = OrderAudit.objects.select_related("order")
+    serializer_class = OrderAuditSerializer
